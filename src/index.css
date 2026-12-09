@@ -1,0 +1,79 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@import "@fontsource/plus-jakarta-sans/400.css";
+@import "@fontsource/plus-jakarta-sans/500.css";
+@import "@fontsource/plus-jakarta-sans/600.css";
+@import "@fontsource/plus-jakarta-sans/700.css";
+@import "@fontsource/jetbrains-mono/400.css";
+@import "@fontsource/jetbrains-mono/500.css";
+@import "@fontsource/jetbrains-mono/600.css";
+
+@layer base {
+  :root {
+    --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    font-family: var(--font-sans);
+  }
+
+  code,
+  pre,
+  kbd,
+  .font-mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* CodeMirror full-height integration */
+.cm-editor {
+  height: 100%;
+  outline: none !important;
+  font-family: var(--font-mono);
+}
+
+.cm-scroller {
+  overflow: auto;
+  font-family: var(--font-mono);
+}
+
+.cm-error-line {
+  background-color: rgba(244, 63, 94, 0.14) !important;
+}
+
+.cm-warning-line {
+  background-color: rgba(245, 158, 11, 0.12) !important;
+}
+
+.dark .cm-error-line {
+  background-color: rgba(244, 63, 94, 0.2) !important;
+}
+
+.dark .cm-warning-line {
+  background-color: rgba(245, 158, 11, 0.16) !important;
+}
+
+/* Subtle custom scrollbars for IDE panes */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.3);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.5);
+}

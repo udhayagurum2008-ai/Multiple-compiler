@@ -1,0 +1,6 @@
+{
+  "name": "CodeForge Offline IDE",
+  "description": "An offline-first multi-language code IDE PWA for engineering students with real WebAssembly compilers for C, C++, Python 3, Java, JavaScript, SQL, and Lua, plus an encouraging Error Coach.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
