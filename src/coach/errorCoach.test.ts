@@ -253,3 +253,70 @@ test('Java auto-names default main.java without warning, but tips on custom mism
   assert.equal(customMismatch[0].severity, 'warning');
   assert.match(customMismatch[0].message, /JAVA_CLASS_FILE_MISMATCH:AdderLab/);
 });
+
+test('buildCoachReport does not blame user code line 1 on internal worker errors or aborted runs', () => {
+  const internalCrash = buildCoachReport({
+    studentName: '',
+    language: 'javascript',
+    code: 'console.log("valid");',
+    expectedOutput: '',
+    strictMode: false,
+    compileOnly: false,
+    result: {
+      compiled: true,
+      ran: false,
+      exitCode: 1,
+      stdout: '',
+      stderr: 'Runtime worker failed to load or crashed unexpectedly.',
+      executionTimeSec: 0,
+      rawDiagnostics: [],
+      internalError: true,
+    },
+  });
+  assert.equal(internalCrash.outcome, 'runtime-error');
+  assert.equal(internalCrash.studentName, 'Uday Guru');
+  assert.match(internalCrash.headline, /internal error/i);
+  assert.equal(internalCrash.diagnostics.length, 0);
+
+  const stopped = buildCoachReport({
+    studentName: 'Aarav',
+    language: 'javascript',
+    code: 'while (true) {}',
+    expectedOutput: '',
+    strictMode: false,
+    compileOnly: false,
+    result: {
+      compiled: true,
+      ran: true,
+      exitCode: 130,
+      stdout: '',
+      stderr: 'Execution stopped by user.',
+      executionTimeSec: 1.2,
+      rawDiagnostics: [],
+      aborted: true,
+    },
+  });
+  assert.equal(stopped.outcome, 'warnings-only');
+  assert.match(stopped.headline, /execution was stopped/i);
+  assert.equal(stopped.diagnostics.length, 0);
+
+  const success = buildCoachReport({
+    studentName: 'Aarav',
+    language: 'javascript',
+    code: 'console.log("ok");',
+    expectedOutput: '',
+    strictMode: false,
+    compileOnly: false,
+    result: {
+      compiled: true,
+      ran: true,
+      exitCode: 0,
+      stdout: 'ok\n',
+      stderr: '',
+      executionTimeSec: 0.01,
+      rawDiagnostics: [],
+    },
+  });
+  assert.ok(success.subline.includes('Expected Output'));
+  assert.ok(!success.subline.includes('Compare Output'));
+});

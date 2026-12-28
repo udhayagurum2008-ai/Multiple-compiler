@@ -34,7 +34,13 @@ import {
   syntaxHighlighting,
 } from '@codemirror/language';
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
-import { highlightSelectionMatches, openSearchPanel, searchKeymap } from '@codemirror/search';
+import {
+  closeSearchPanel,
+  highlightSelectionMatches,
+  openSearchPanel,
+  searchKeymap,
+  searchPanelOpen,
+} from '@codemirror/search';
 import { cpp } from '@codemirror/lang-cpp';
 import { python } from '@codemirror/lang-python';
 import { java } from '@codemirror/lang-java';
@@ -185,8 +191,12 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(
       openFindReplace() {
         const view = viewRef.current;
         if (!view) return;
-        openSearchPanel(view);
-        view.focus();
+        if (searchPanelOpen(view.state)) {
+          closeSearchPanel(view);
+          view.focus();
+        } else {
+          openSearchPanel(view);
+        }
       },
       focus() {
         viewRef.current?.focus();

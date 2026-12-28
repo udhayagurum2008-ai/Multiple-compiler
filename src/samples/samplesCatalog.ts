@@ -45,7 +45,7 @@ void main() {
   {
     id: 'c-interactive-scanf',
     title: 'Interactive Input (scanf)',
-    category: 'Turbo C & Input',
+    category: 'Input & I/O',
     language: 'c',
     description: 'Reads two integers using scanf and prints their sum and average.',
     sampleStdin: '24 36',
@@ -318,7 +318,7 @@ void main() {
   {
     id: 'cpp-interactive-cin',
     title: 'Interactive Input (cin)',
-    category: 'Turbo C & Input',
+    category: 'Input & I/O',
     language: 'cpp',
     description: 'Reads name and marks using cin and computes grade.',
     sampleStdin: 'Uday\n92',
@@ -493,7 +493,7 @@ for i in range(1, 6):
   {
     id: 'py-input',
     title: 'Interactive Input (input())',
-    category: 'Turbo C & Input',
+    category: 'Input & I/O',
     language: 'python',
     description: 'Reads student name and two numbers using input().',
     sampleStdin: 'Uday Guru\n18\n27',
@@ -653,7 +653,7 @@ public class HelloEngineering {
   {
     id: 'java-scanner',
     title: 'Interactive Input (Scanner)',
-    category: 'Turbo C & Input',
+    category: 'Input & I/O',
     language: 'java',
     description: 'Reads two integers with java.util.Scanner and prints their sum & product.',
     sampleStdin: '15 25',
@@ -827,7 +827,7 @@ console.log("Index of 31:", binarySearch(arr, 31));
   {
     id: 'js-input-recursion',
     title: 'Interactive Input & Recursion',
-    category: 'Turbo C & Input',
+    category: 'Functions & Recursion',
     language: 'javascript',
     description: 'Reads n via readline() and prints factorial & Fibonacci sequence.',
     sampleStdin: '7',

@@ -53,6 +53,7 @@ export interface IDESettings {
   studentName: string;
   fontSize: number;
   theme: 'dark' | 'light';
+  terminalTheme: 'dark' | 'follow';
   tabSize: number;
   timeLimitSec: number;
   strictMode: boolean;
@@ -63,6 +64,7 @@ export const DEFAULT_SETTINGS: IDESettings = {
   studentName: 'Uday Guru',
   fontSize: 14,
   theme: 'dark',
+  terminalTheme: 'follow',
   tabSize: 4,
   timeLimitSec: 10,
   strictMode: false,
@@ -77,6 +79,7 @@ export interface CodeTab {
   stdin: string;
   expectedOutput: string;
   updatedAt: number;
+  order?: number;
 }
 
 export type DiagnosticSeverity = 'error' | 'warning' | 'runtime';
@@ -170,7 +173,17 @@ export interface ExecutionResult {
   plots?: PlotImage[];
   aborted?: boolean;
   timedOut?: boolean;
+  internalError?: boolean;
   showPressAnyKey?: boolean;
+}
+
+export interface TabExecutionState {
+  statusMessage: string;
+  liveStdout: string;
+  liveStderr: string;
+  plots: PlotImage[];
+  lastResult: ExecutionResult | null;
+  coachReport: CoachReport;
 }
 
 export interface RawDiagnostic {
@@ -186,6 +199,7 @@ export interface SampleProgram {
   title: string;
   category:
     | 'Basics'
+    | 'Input & I/O'
     | 'Arrays & Matrices'
     | 'Sorting & Searching'
     | 'Functions & Recursion'

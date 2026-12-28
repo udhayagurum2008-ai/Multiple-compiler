@@ -4,6 +4,7 @@ import {
   unmarkPackInstalled,
 } from '../storage/db';
 import type { PackFileEntry, PackId, PackRuntimeStatus } from '../types/ide';
+import { evictWarmWorkerByKey } from '../runtimes/workerRunner';
 import { getPackDefinition, PACK_CATALOG } from './packCatalog';
 import { deletePackAsset, hasPackAsset, putPackAsset } from './packStore';
 
@@ -66,6 +67,11 @@ async function fetchSinglePartWithRetry(
         throw new Error(`Network proxy blocked ${url} (opaque response).`);
       }
       if (!response.ok) {
+        if (response.status === 403) {
+          throw new Error(
+            `Access blocked while downloading ${url} (HTTP 403). Check network/proxy rules or refresh and retry.`
+          );
+        }
         throw new Error(`Could not download ${url} (HTTP ${response.status}).`);
       }
 
@@ -247,6 +253,16 @@ export async function downloadPackToCache(
   onProgress(def.totalBytes, def.totalBytes);
 }
 
+const PACK_TO_WORKER_KEY: Partial<Record<PackId, string>> = {
+  clang: 'clang',
+  python: 'python',
+  'python-numpy': 'python',
+  'python-matplotlib': 'python',
+  java: 'java',
+  sql: 'sql',
+  lua: 'lua',
+};
+
 export async function deletePackFromCache(packId: PackId): Promise<void> {
   const def = getPackDefinition(packId);
   if (def.builtin) return;
@@ -255,6 +271,10 @@ export async function deletePackFromCache(packId: PackId): Promise<void> {
     await deletePackAsset(file.url);
   }
   await unmarkPackInstalled(packId);
+  const workerKey = PACK_TO_WORKER_KEY[packId];
+  if (workerKey) {
+    evictWarmWorkerByKey(workerKey);
+  }
 }
 
 export async function isPackCached(packId: PackId): Promise<boolean> {

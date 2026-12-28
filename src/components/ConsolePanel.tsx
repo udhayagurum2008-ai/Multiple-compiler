@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Check,
   CheckSquare,
+  Copy,
   CornerDownLeft,
   Download,
   HardDriveDownload,
@@ -19,6 +21,7 @@ interface ConsolePanelProps {
   isPackReady: boolean;
   isOnline: boolean;
   isRunning: boolean;
+  terminalTheme: 'dark' | 'follow';
   statusMessage: string;
   liveStdout: string;
   liveStderr: string;
@@ -41,6 +44,7 @@ export const ConsolePanel: React.FC<ConsolePanelProps> = ({
   isPackReady,
   isOnline,
   isRunning,
+  terminalTheme,
   statusMessage,
   liveStdout,
   liveStderr,
@@ -58,10 +62,15 @@ export const ConsolePanel: React.FC<ConsolePanelProps> = ({
   const [activeTab, setActiveTab] = useState<ConsoleTab>('terminal');
   const [inlineInput, setInlineInput] = useState('');
   const [pressKeyDismissed, setPressKeyDismissed] = useState(false);
+  const [copiedOutput, setCopiedOutput] = useState(false);
   const terminalEndRef = useRef<HTMLDivElement | null>(null);
   const inlineInputRef = useRef<HTMLInputElement | null>(null);
 
   const packDef = getPackDefinition(requiredPackId);
+  // Only interpret Turbo C++ conio.h ANSI escape codes in Turbo C++ mode.
+  // In Dev-C++ mode and all other languages, show raw program output verbatim with zero translation.
+  const isTurboOutput = lastResult?.resolvedCppMode === 'turbo';
+  const followTheme = terminalTheme === 'follow' && !isTurboOutput;
 
   useEffect(() => {
     setPressKeyDismissed(false);
@@ -89,9 +98,6 @@ export const ConsolePanel: React.FC<ConsolePanelProps> = ({
     terminalEndRef.current?.scrollIntoView({ block: 'nearest' });
   }, [effectiveStdout, effectiveStderr, lastResult]);
 
-  // Only interpret Turbo C++ conio.h ANSI escape codes in Turbo C++ mode.
-  // In Dev-C++ mode and all other languages, show raw program output verbatim with zero translation.
-  const isTurboOutput = lastResult?.resolvedCppMode === 'turbo';
   const parsedSpans = isTurboOutput ? parseAnsiTerminalOutput(effectiveStdout) : null;
 
   const handleInlineKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -107,6 +113,18 @@ export const ConsolePanel: React.FC<ConsolePanelProps> = ({
     lastResult !== null
       ? `0x${(lastResult.exitCode >>> 0).toString(16).toUpperCase()}`
       : '0x0';
+
+  const handleCopyOutput = async () => {
+    const text = [effectiveStdout, effectiveStderr].filter(Boolean).join('\n');
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedOutput(true);
+      setTimeout(() => setCopiedOutput(false), 1800);
+    } catch {
+      // Clipboard API unavailable (non-HTTPS or permission denied)
+    }
+  };
 
   return (
     <section
@@ -162,15 +180,38 @@ export const ConsolePanel: React.FC<ConsolePanelProps> = ({
           </button>
         </div>
 
-        <button
-          type="button"
-          onClick={onClearConsole}
-          aria-label="Clear console output"
-          className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
-        >
-          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Clear</span>
-        </button>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            disabled={!effectiveStdout && !effectiveStderr}
+            onClick={() => void handleCopyOutput()}
+            aria-label="Copy console output"
+            title="Copy output to clipboard"
+            className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+          >
+            {copiedOutput ? (
+              <>
+                <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                <span className="hidden sm:inline text-emerald-700 dark:text-emerald-400">Copied</span>
+              </>
+            ) : (
+              <>
+                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Copy</span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={onClearConsole}
+            aria-label="Clear console output"
+            className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+          >
+            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Clear</span>
+          </button>
+        </div>
       </div>
 
       {/* Offline Pack Missing Banner */}
@@ -248,7 +289,8 @@ export const ConsolePanel: React.FC<ConsolePanelProps> = ({
           <div
             data-testid="terminal-output"
             onClick={() => {
-              if (lastResult?.showPressAnyKey && !pressKeyDismissed) {
+              const hasSelection = (window.getSelection()?.toString() || '').length > 0;
+              if (!hasSelection && lastResult?.showPressAnyKey && !pressKeyDismissed) {
                 setPressKeyDismissed(true);
               }
             }}
@@ -258,16 +300,24 @@ export const ConsolePanel: React.FC<ConsolePanelProps> = ({
               }
             }}
             tabIndex={0}
-            className="flex-1 overflow-y-auto bg-[#090E1A] p-3 font-mono text-xs leading-relaxed text-slate-100 focus:outline-none"
+            className={`flex-1 overflow-y-auto p-3 font-mono text-xs leading-relaxed focus:outline-none ${
+              followTheme
+                ? 'bg-slate-50 text-slate-900 dark:bg-[#090E1A] dark:text-slate-100'
+                : 'bg-[#090E1A] text-slate-100'
+            }`}
           >
             {isRunning && (
-              <div className="mb-2 text-sky-400">
+              <div
+                className={`mb-2 ${
+                  followTheme ? 'text-sky-700 dark:text-sky-400' : 'text-sky-400'
+                }`}
+              >
                 {statusMessage || 'Running program...'}
               </div>
             )}
 
             {!isRunning && !effectiveStdout && !effectiveStderr && !lastResult && (
-              <div className="text-slate-500">
+              <div className={followTheme ? 'text-slate-500' : 'text-slate-400'}>
                 Press Run (F10 / Ctrl+Enter) to execute your program, or Compile (F9) to check for errors first.
               </div>
             )}
@@ -290,21 +340,37 @@ export const ConsolePanel: React.FC<ConsolePanelProps> = ({
 
             {/* stderr */}
             {effectiveStderr && (
-              <pre className="mt-1 whitespace-pre-wrap break-words font-mono text-rose-400">
+              <pre
+                className={`mt-1 whitespace-pre-wrap break-words font-mono ${
+                  followTheme ? 'text-rose-700 dark:text-rose-400' : 'text-rose-400'
+                }`}
+              >
                 {effectiveStderr}
               </pre>
             )}
 
             {/* Waiting for input prompt */}
             {lastResult?.waitingForInput && (
-              <div className="mt-2 rounded border border-sky-500/40 bg-sky-950/50 px-2.5 py-2 text-sky-200">
+              <div
+                className={`mt-2 rounded border px-2.5 py-2 ${
+                  followTheme
+                    ? 'border-sky-300 bg-sky-50 text-sky-900 dark:border-sky-500/40 dark:bg-sky-950/50 dark:text-sky-200'
+                    : 'border-sky-500/40 bg-sky-950/50 text-sky-200'
+                }`}
+              >
                 Program is waiting for input. Type your input below and press Enter (or add all inputs in the Input (stdin) box above and click Run).
               </div>
             )}
 
             {/* Dev-C++ "Press any key to continue" end screen (Dev-C++ mode only) */}
             {lastResult?.showPressAnyKey && !pressKeyDismissed && !isRunning && (
-              <div className="mt-3 border-t border-slate-800 pt-2 text-slate-300">
+              <div
+                className={`mt-3 border-t pt-2 ${
+                  followTheme
+                    ? 'border-slate-300 text-slate-700 dark:border-slate-800 dark:text-slate-300'
+                    : 'border-slate-800 text-slate-300'
+                }`}
+              >
                 Press any key to continue . . .
               </div>
             )}
@@ -313,7 +379,11 @@ export const ConsolePanel: React.FC<ConsolePanelProps> = ({
             {lastResult && lastResult.ran && !isRunning && (
               <div
                 data-testid="process-summary"
-                className="mt-3 border-t border-slate-800/80 pt-2 text-[11px] text-slate-400"
+                className={`mt-3 border-t pt-2 text-[11px] ${
+                  followTheme
+                    ? 'border-slate-200 text-slate-600 dark:border-slate-800/80 dark:text-slate-400'
+                    : 'border-slate-800/80 text-slate-400'
+                }`}
               >
                 Process returned {lastResult.exitCode} ({exitHex}) execution time:{' '}
                 {lastResult.executionTimeSec.toFixed(2)} s
@@ -324,8 +394,19 @@ export const ConsolePanel: React.FC<ConsolePanelProps> = ({
           </div>
 
           {/* Interactive Inline Terminal Input Bar */}
-          <div className="flex items-center gap-2 border-t border-slate-800 bg-[#0F172A] px-3 py-1.5">
-            <span className="font-mono text-xs font-semibold text-sky-400 select-none" aria-hidden="true">
+          <div
+            className={`flex items-center gap-2 border-t px-3 py-1.5 ${
+              followTheme
+                ? 'border-slate-200 bg-slate-100 dark:border-slate-800 dark:bg-[#0F172A]'
+                : 'border-slate-800 bg-[#0F172A]'
+            }`}
+          >
+            <span
+              className={`font-mono text-xs font-semibold select-none ${
+                followTheme ? 'text-sky-700 dark:text-sky-400' : 'text-sky-400'
+              }`}
+              aria-hidden="true"
+            >
               &gt;
             </span>
             <label htmlFor="inline-terminal-input" className="sr-only">
@@ -343,7 +424,11 @@ export const ConsolePanel: React.FC<ConsolePanelProps> = ({
                   ? 'Program is waiting — type input here and press Enter...'
                   : 'Type terminal input inline and press Enter to send & run...'
               }
-              className="flex-1 bg-transparent font-mono text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none"
+              className={`flex-1 bg-transparent font-mono text-xs focus:outline-none ${
+                followTheme
+                  ? 'text-slate-900 placeholder:text-slate-500 dark:text-slate-100'
+                  : 'text-slate-100 placeholder:text-slate-400'
+              }`}
             />
             <button
               type="button"
@@ -353,7 +438,11 @@ export const ConsolePanel: React.FC<ConsolePanelProps> = ({
                 onSubmitInlineInput(typed);
               }}
               aria-label="Send terminal input"
-              className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-1 text-[11px] font-medium text-slate-200 hover:bg-slate-700"
+              className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium ${
+                followTheme
+                  ? 'bg-slate-200 text-slate-800 hover:bg-slate-300 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
+                  : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+              }`}
             >
               <span>Send</span>
               <CornerDownLeft className="h-3 w-3" aria-hidden="true" />

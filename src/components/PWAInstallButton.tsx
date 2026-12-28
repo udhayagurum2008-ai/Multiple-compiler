@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Download, X } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { ModalDialog } from './ModalDialog';
 
 export const PWAInstallButton: React.FC = () => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
@@ -35,42 +36,38 @@ export const PWAInstallButton: React.FC = () => {
           <span>Install</span>
         </button>
 
-        {showIOSGuide && (
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="ios-install-title"
-            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
-          >
-            <div className="w-full max-w-sm rounded-lg border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-800 dark:bg-slate-900">
-              <div className="flex items-center justify-between">
-                <h3 id="ios-install-title" className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  Install CodeForge on iOS
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => setShowIOSGuide(false)}
-                  aria-label="Close install instructions"
-                  className="rounded p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-                >
-                  <X className="h-4 w-4" aria-hidden="true" />
-                </button>
-              </div>
-              <ol className="mt-3 list-decimal space-y-2 pl-4 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-                <li>Tap the <strong>Share</strong> button in Safari.</li>
-                <li>Scroll down and tap <strong>Add to Home Screen</strong>.</li>
-                <li>Launch CodeForge offline anytime from your Home Screen.</li>
-              </ol>
-              <button
-                type="button"
-                onClick={() => setShowIOSGuide(false)}
-                className="mt-4 w-full rounded-md bg-slate-900 py-2 text-xs font-medium text-white hover:bg-slate-800 dark:bg-sky-600 dark:hover:bg-sky-500"
-              >
-                Got it
-              </button>
-            </div>
+        <ModalDialog
+          open={showIOSGuide}
+          labelledBy="ios-install-title"
+          onClose={() => setShowIOSGuide(false)}
+          className="max-w-sm p-5"
+        >
+          <div className="flex items-center justify-between">
+            <h1 id="ios-install-title" className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              Install CodeForge on iOS
+            </h1>
+            <button
+              type="button"
+              onClick={() => setShowIOSGuide(false)}
+              aria-label="Close install instructions"
+              className="rounded p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
           </div>
-        )}
+          <ol className="mt-3 list-decimal space-y-2 pl-4 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+            <li>Tap the <strong>Share</strong> button in Safari.</li>
+            <li>Scroll down and tap <strong>Add to Home Screen</strong>.</li>
+            <li>Launch CodeForge offline anytime from your Home Screen.</li>
+          </ol>
+          <button
+            type="button"
+            onClick={() => setShowIOSGuide(false)}
+            className="mt-4 w-full rounded-md bg-slate-900 py-2 text-xs font-medium text-white hover:bg-slate-800 dark:bg-sky-600 dark:hover:bg-sky-500"
+          >
+            Got it
+          </button>
+        </ModalDialog>
       </>
     );
   }

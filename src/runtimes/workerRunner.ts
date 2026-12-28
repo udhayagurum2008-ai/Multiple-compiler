@@ -28,6 +28,13 @@ function evictWarmWorker(poolKey?: string, worker?: Worker | null) {
   }
 }
 
+export function evictWarmWorkerByKey(poolKey: string): void {
+  const existing = warmWorkers.get(poolKey);
+  if (existing) {
+    evictWarmWorker(poolKey, existing);
+  }
+}
+
 /**
  * Runs a Web Worker task with:
  * - hard timeout watchdog (infinite-loop protection)
@@ -53,6 +60,7 @@ export function runManagedWorker(params: {
 
   let worker: Worker | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let runningTimerArmed = false;
   let settled = false;
   let capturedStdout = '';
   let capturedStderr = '';
@@ -100,13 +108,14 @@ export function runManagedWorker(params: {
     const msg = err instanceof Error ? err.message : String(err);
     finish(
       {
-        compiled: false,
+        compiled: true,
         ran: false,
         exitCode: 1,
         stdout: '',
-        stderr: msg,
+        stderr: `Runtime worker failed to start: ${msg}`,
         executionTimeSec: 0,
-        rawDiagnostics: [{ severity: 'error', line: 1, column: 1, message: msg, raw: msg }],
+        rawDiagnostics: [],
+        internalError: true,
       },
       true
     );
@@ -147,9 +156,11 @@ export function runManagedWorker(params: {
       void (async () => {
         try {
           const res = await getPackAssetResponse(pathname, window.location.origin);
-          if (res && targetWorker) {
+          if (settled || !worker || worker !== targetWorker) return;
+          if (res) {
             const buf = await res.arrayBuffer();
             const contentType = res.headers.get('content-type') || 'application/octet-stream';
+            if (settled || !worker || worker !== targetWorker) return;
             targetWorker.postMessage(
               { type: 'cf-asset-response', requestId: reqId, ok: true, buffer: buf, contentType },
               [buf]
@@ -159,7 +170,9 @@ export function runManagedWorker(params: {
         } catch {
           // Fall through to failure response
         }
-        targetWorker?.postMessage({ type: 'cf-asset-response', requestId: reqId, ok: false });
+        if (!settled && targetWorker && worker === targetWorker) {
+          targetWorker.postMessage({ type: 'cf-asset-response', requestId: reqId, ok: false });
+        }
       })();
       return;
     }
@@ -171,8 +184,9 @@ export function runManagedWorker(params: {
       req.onStderr?.(data.chunk);
     } else if (data.type === 'status' && data.message) {
       req.onStatus?.(data.message);
-      // Reset execution timeout once runtime transitions from compilation to running
-      if (/running/i.test(data.message) && timer) {
+      // Transition from compile warmup timer to execution timer exactly once
+      if (!runningTimerArmed && /^(?:running\b|executing\b)/i.test(data.message.trim()) && timer) {
+        runningTimerArmed = true;
         clearTimeout(timer);
         timer = setTimeout(() => {
           finish(
@@ -206,16 +220,21 @@ export function runManagedWorker(params: {
   };
 
   worker.onerror = (err) => {
-    const msg = err.message || 'Worker crashed unexpectedly.';
+    const location =
+      err.filename && err.lineno ? ` (${err.filename}:${err.lineno})` : err.filename ? ` (${err.filename})` : '';
+    const msg = err.message
+      ? `${err.message}${location}`
+      : 'Runtime worker failed to load or crashed unexpectedly.';
     finish(
       {
-        compiled: false,
+        compiled: true,
         ran: false,
         exitCode: 1,
         stdout: capturedStdout,
         stderr: msg,
         executionTimeSec: (performance.now() - startedAt) / 1000,
-        rawDiagnostics: [{ severity: 'error', line: 1, column: 1, message: msg, raw: msg }],
+        rawDiagnostics: [],
+        internalError: true,
       },
       true
     );
@@ -236,13 +255,6 @@ export function runManagedWorker(params: {
           executionTimeSec: (performance.now() - startedAt) / 1000,
           rawDiagnostics: [],
           aborted: true,
-          runtimeError: {
-            severity: 'runtime',
-            line: 1,
-            column: 1,
-            message: 'Stopped by user.',
-            raw: 'Program execution was stopped by the user.',
-          },
         },
         true
       );

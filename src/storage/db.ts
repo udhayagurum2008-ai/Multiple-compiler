@@ -60,6 +60,7 @@ export async function loadSettings(): Promise<IDESettings> {
     return {
       ...merged,
       cppMode: merged.cppMode === 'turbo' ? 'turbo' : 'gcc',
+      terminalTheme: merged.terminalTheme === 'dark' ? 'dark' : 'follow',
     };
   } catch {
     return { ...DEFAULT_SETTINGS };
@@ -79,7 +80,7 @@ export async function loadTabs(): Promise<CodeTab[]> {
   try {
     const db = await getDb();
     const tabs = await db.getAll('tabs');
-    return tabs.sort((a, b) => a.updatedAt - b.updatedAt);
+    return tabs.sort((a, b) => (a.order ?? a.updatedAt) - (b.order ?? b.updatedAt));
   } catch {
     return [];
   }
