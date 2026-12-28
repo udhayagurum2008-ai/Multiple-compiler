@@ -220,7 +220,10 @@ export async function downloadPackToCache(
     return;
   }
 
-  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+  const isBundledApk =
+    typeof window !== 'undefined' && window.location.hostname === 'appassets.androidplatform.net';
+
+  if (!isBundledApk && typeof navigator !== 'undefined' && !navigator.onLine) {
     throw new Error('You are currently offline. Connect to the internet once to download this pack.');
   }
 
