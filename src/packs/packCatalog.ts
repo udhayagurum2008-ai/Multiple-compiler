@@ -225,8 +225,8 @@ export function getPackDefinition(packId: PackId): PackDefinition {
   return def;
 }
 
-export function formatBytes(bytes: number): string {
-  if (bytes === 0) return 'Built-in';
+export function formatBytes(bytes: number, zeroLabel = '0 B'): string {
+  if (bytes <= 0) return zeroLabel;
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;

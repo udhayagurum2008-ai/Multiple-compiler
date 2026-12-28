@@ -1136,7 +1136,31 @@ export function buildCoachReport(params: {
     };
   }
 
-  // 3. Runtime error / timeout / stopped
+  // 2.5 Internal worker / runner error (never blame user code line 1)
+  if (result.internalError) {
+    return {
+      outcome: 'runtime-error',
+      studentName: name,
+      headline: `${name}, the compiler runner hit an internal error:`,
+      subline:
+        result.stderr ||
+        'Your code may be completely fine — the background runtime worker failed to load or crashed. Refresh the page and try again.',
+      diagnostics: warnings,
+    };
+  }
+
+  // 2.6 Execution manually stopped by user
+  if (result.aborted) {
+    return {
+      outcome: 'warnings-only',
+      studentName: name,
+      headline: `${name}, execution was stopped.`,
+      subline: 'You stopped the program before it finished. Click Run whenever you are ready to try again.',
+      diagnostics: warnings,
+    };
+  }
+
+  // 3. Runtime error / timeout
   if (result.runtimeError || (result.ran && result.exitCode !== 0)) {
     const rtRaw: RawDiagnostic = result.runtimeError ?? {
       severity: 'runtime',
@@ -1227,7 +1251,7 @@ export function buildCoachReport(params: {
     outcome: 'success',
     studentName: name,
     headline: `Super ${name}! You did the program correctly 🎉`,
-    subline: `${ENCOURAGING_LINES[lineIdx]} (Tip: Fill "Expected output" in Compare Output to verify your logic too.)`,
+    subline: `${ENCOURAGING_LINES[lineIdx]} (Tip: Fill "Expected Output" to verify your logic too.)`,
     diagnostics: [],
   };
 }

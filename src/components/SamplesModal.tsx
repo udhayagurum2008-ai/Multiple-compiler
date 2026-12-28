@@ -3,6 +3,7 @@ import { BookOpen, FilePlus2, Play, Search, X } from 'lucide-react';
 import { getAllLanguagePlugins } from '../runtimes/registry';
 import { SAMPLES_CATALOG } from '../samples/samplesCatalog';
 import type { LanguageId, SampleProgram } from '../types/ide';
+import { ModalDialog } from './ModalDialog';
 
 interface SamplesModalProps {
   open: boolean;
@@ -42,36 +43,33 @@ export const SamplesModal: React.FC<SamplesModalProps> = ({
     });
   }, [selectedLang, query]);
 
-  if (!open) return null;
-
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="samples-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-3 sm:p-6"
+    <ModalDialog
+      open={open}
+      labelledBy="samples-modal-title"
+      onClose={onClose}
+      className="max-w-4xl"
     >
-      <div className="flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-[#0F172A]">
-        {/* Header */}
-        <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-4 dark:border-slate-800">
-          <div className="flex items-center gap-2">
-            <BookOpen className="h-4 w-4 text-sky-600 dark:text-sky-400" aria-hidden="true" />
-            <h2
-              id="samples-modal-title"
-              className="text-base font-bold text-slate-900 dark:text-slate-100"
-            >
-              Engineering Lab Samples
-            </h2>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close samples browser"
-            className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+      {/* Header */}
+      <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-4 dark:border-slate-800">
+        <div className="flex items-center gap-2">
+          <BookOpen className="h-4 w-4 text-sky-600 dark:text-sky-400" aria-hidden="true" />
+          <h1
+            id="samples-modal-title"
+            className="text-base font-bold text-slate-900 dark:text-slate-100"
           >
-            <X className="h-4 w-4" aria-hidden="true" />
-          </button>
+            Engineering Lab Samples
+          </h1>
         </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close samples browser"
+          className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+        >
+          <X className="h-4 w-4" aria-hidden="true" />
+        </button>
+      </div>
 
         {/* Filter Controls */}
         <div className="flex flex-col gap-3 border-b border-slate-200 bg-slate-50 px-5 py-3 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800 dark:bg-[#0B1120]">
@@ -114,6 +112,7 @@ export const SamplesModal: React.FC<SamplesModalProps> = ({
             <input
               id="sample-search-input"
               type="text"
+              autoFocus
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search matrix, sort, Turbo C..."
@@ -142,13 +141,13 @@ export const SamplesModal: React.FC<SamplesModalProps> = ({
                     <span aria-hidden="true">·</span>
                     <span>{sample.category}</span>
                   </div>
-                  <h3 className="mt-1 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  <h2 className="mt-1 text-sm font-semibold text-slate-900 dark:text-slate-100">
                     {sample.title}
-                  </h3>
+                  </h2>
                   <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
                     {sample.description}
                   </p>
-                  <pre className="mt-2.5 max-h-24 overflow-hidden rounded border border-slate-200 bg-slate-950 p-2 font-mono text-[11px] leading-snug text-slate-300 dark:border-slate-800">
+                  <pre className="mt-2.5 max-h-24 overflow-x-auto overflow-y-hidden rounded border border-slate-200 bg-slate-950 p-2 font-mono text-[11px] leading-snug text-slate-300 dark:border-slate-800">
                     {sample.code.split('\n').slice(0, 5).join('\n')}
                   </pre>
                 </div>
@@ -181,7 +180,6 @@ export const SamplesModal: React.FC<SamplesModalProps> = ({
             ))
           )}
         </div>
-      </div>
-    </div>
+    </ModalDialog>
   );
 };

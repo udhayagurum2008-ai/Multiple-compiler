@@ -1,11 +1,18 @@
 import { useEffect, useState } from 'react';
 
 export function useOnlineStatus(): boolean {
+  const isBundledApk =
+    typeof window !== 'undefined' && window.location.hostname === 'appassets.androidplatform.net';
+
   const [isOnline, setIsOnline] = useState<boolean>(
-    typeof navigator !== 'undefined' ? navigator.onLine : true
+    isBundledApk ? true : typeof navigator !== 'undefined' ? navigator.onLine : true
   );
 
   useEffect(() => {
+    if (isBundledApk) {
+      setIsOnline(true);
+      return;
+    }
     const onOnline = () => setIsOnline(true);
     const onOffline = () => setIsOnline(false);
 
@@ -15,7 +22,7 @@ export function useOnlineStatus(): boolean {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
     };
-  }, []);
+  }, [isBundledApk]);
 
-  return isOnline;
+  return isBundledApk ? true : isOnline;
 }

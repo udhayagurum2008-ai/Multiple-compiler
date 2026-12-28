@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { formatBytes, PACK_CATALOG } from '../packs/packCatalog';
 import type { PackId, PackRuntimeStatus } from '../types/ide';
+import { ModalDialog } from './ModalDialog';
 
 interface OfflinePacksModalProps {
   open: boolean;
@@ -32,8 +33,6 @@ export const OfflinePacksModal: React.FC<OfflinePacksModalProps> = ({
   onCancelDownload,
   onDelete,
 }) => {
-  if (!open) return null;
-
   const hasMissingPacks = PACK_CATALOG.some(
     (def) => !def.builtin && statuses[def.id]?.state !== 'ready'
   );
@@ -45,35 +44,34 @@ export const OfflinePacksModal: React.FC<OfflinePacksModalProps> = ({
   }, 0);
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="offline-packs-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-3 sm:p-6"
+    <ModalDialog
+      open={open}
+      labelledBy="offline-packs-title"
+      onClose={onClose}
+      className="max-w-3xl"
     >
-      <div className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-[#0F172A]">
-        {/* Header */}
-        <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-5 py-4 dark:border-slate-800">
-          <div className="space-y-1">
-            <h2
-              id="offline-packs-title"
-              className="text-base font-bold text-slate-900 dark:text-slate-100"
-            >
-              Offline Language Packs
-            </h2>
-            <p className="text-xs text-slate-600 dark:text-slate-400">
-              Download each compiler once to store it locally in Cache Storage / IndexedDB. After downloading, it runs 100% offline with zero internet calls.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close Offline Packs"
-            className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+      {/* Header */}
+      <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-5 py-4 dark:border-slate-800">
+        <div className="space-y-1">
+          <h1
+            id="offline-packs-title"
+            className="text-base font-bold text-slate-900 dark:text-slate-100"
           >
-            <X className="h-4 w-4" aria-hidden="true" />
-          </button>
+            Offline Language Packs
+          </h1>
+          <p className="text-xs text-slate-600 dark:text-slate-400">
+            Download each compiler once to store it locally in Cache Storage / IndexedDB. After downloading, it runs 100% offline with zero internet calls.
+          </p>
         </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close Offline Packs"
+          className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+        >
+          <X className="h-4 w-4" aria-hidden="true" />
+        </button>
+      </div>
 
         {/* Storage & Connectivity Summary Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-5 py-2.5 text-xs dark:border-slate-800 dark:bg-[#0B1120]">
@@ -138,7 +136,7 @@ export const OfflinePacksModal: React.FC<OfflinePacksModalProps> = ({
                         ·
                       </span>
                       <span className="font-mono text-xs text-slate-600 dark:text-slate-400">
-                        {formatBytes(def.totalBytes)}
+                        {def.builtin ? 'Built-in' : formatBytes(def.totalBytes)}
                       </span>
                       {def.optional && (
                         <>
@@ -209,7 +207,7 @@ export const OfflinePacksModal: React.FC<OfflinePacksModalProps> = ({
                         disabled={!isOnline}
                         onClick={() => onDownload(def.id)}
                         aria-label={`Retry downloading ${def.name}`}
-                        className="inline-flex items-center gap-1.5 rounded-md bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 rounded-md bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500 dark:disabled:bg-slate-800 dark:disabled:text-slate-400"
                       >
                         <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Retry</span>
@@ -227,7 +225,7 @@ export const OfflinePacksModal: React.FC<OfflinePacksModalProps> = ({
                             ? 'Download required parent pack first'
                             : `Download ${def.name}`
                         }
-                        className="inline-flex items-center gap-1.5 rounded-md bg-sky-600 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
+                        className="inline-flex items-center gap-1.5 rounded-md bg-sky-600 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-sky-700 disabled:cursor-not-allowed disabled:border disabled:border-slate-300 disabled:bg-slate-200 disabled:text-slate-500 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400 dark:disabled:border-slate-700 dark:disabled:bg-slate-800 dark:disabled:text-slate-400"
                       >
                         <Download className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>
@@ -273,7 +271,6 @@ export const OfflinePacksModal: React.FC<OfflinePacksModalProps> = ({
             Done
           </button>
         </div>
-      </div>
-    </div>
+    </ModalDialog>
   );
 };

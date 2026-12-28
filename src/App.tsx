@@ -38,13 +38,34 @@ import {
   type LanguageId,
   type PackId,
   type PackRuntimeStatus,
-  type PlotImage,
   type RunningHandle,
   type SafeFixPatch,
   type SampleProgram,
+  type TabExecutionState,
 } from './types/ide';
 
-function createInitialTab(language: LanguageId = 'javascript'): CodeTab {
+function createIdleCoachReport(studentName: string): CoachReport {
+  return {
+    outcome: 'idle',
+    studentName,
+    headline: '',
+    subline: '',
+    diagnostics: [],
+  };
+}
+
+function createEmptyExecution(studentName: string): TabExecutionState {
+  return {
+    statusMessage: '',
+    liveStdout: '',
+    liveStderr: '',
+    plots: [],
+    lastResult: null,
+    coachReport: createIdleCoachReport(studentName),
+  };
+}
+
+function createInitialTab(language: LanguageId = 'javascript', order = 0): CodeTab {
   const plugin = getLanguagePlugin(language);
   return {
     id: `tab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -54,6 +75,7 @@ function createInitialTab(language: LanguageId = 'javascript'): CodeTab {
     stdin: '',
     expectedOutput: '',
     updatedAt: Date.now(),
+    order,
   };
 }
 
@@ -75,7 +97,7 @@ type MobilePane = 'workspace' | 'coach';
 export default function App() {
   const isOnline = useOnlineStatus();
   const [settings, setSettings] = useState<IDESettings>(DEFAULT_SETTINGS);
-  const [tabs, setTabs] = useState<CodeTab[]>(() => [createInitialTab('javascript')]);
+  const [tabs, setTabs] = useState<CodeTab[]>(() => [createInitialTab('javascript', 0)]);
   const [activeTabId, setActiveTabId] = useState<string>('');
   const [packStatuses, setPackStatuses] = useState<Record<PackId, PackRuntimeStatus>>(
     buildInitialPackStatuses
@@ -89,33 +111,49 @@ export default function App() {
   const [mobilePane, setMobilePane] = useState<MobilePane>('workspace');
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
-  // Execution state
-  const [isRunning, setIsRunning] = useState(false);
-  const [statusMessage, setStatusMessage] = useState('');
-  const [liveStdout, setLiveStdout] = useState('');
-  const [liveStderr, setLiveStderr] = useState('');
-  const [plots, setPlots] = useState<PlotImage[]>([]);
-  const [lastResult, setLastResult] = useState<ExecutionResult | null>(null);
-  const [coachReport, setCoachReport] = useState<CoachReport>({
-    outcome: 'idle',
-    studentName: DEFAULT_SETTINGS.studentName,
-    headline: '',
-    subline: '',
-    diagnostics: [],
-  });
+  // Per-tab execution state (preserves Console, Plots, and Error Coach across tab switches)
+  const [runningTabId, setRunningTabId] = useState<string | null>(null);
+  const [tabExecutions, setTabExecutions] = useState<Record<string, TabExecutionState>>({});
 
   const editorRef = useRef<CodeEditorHandle | null>(null);
   const runningHandleRef = useRef<RunningHandle | null>(null);
   const packAbortersRef = useRef<Map<PackId, AbortController>>(new Map());
   const packInFlightRef = useRef<Map<PackId, Promise<boolean>>>(new Map());
   const hydratedRef = useRef(false);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const tabsRef = useRef<CodeTab[]>(tabs);
+  tabsRef.current = tabs;
+
+  const isRunning = runningTabId !== null;
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
-    setTimeout(() => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = setTimeout(() => {
       setToastMsg((prev) => (prev === msg ? null : prev));
+      toastTimerRef.current = null;
     }, 2600);
   }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  const patchTabExecution = useCallback(
+    (tabId: string, updater: (prev: TabExecutionState) => TabExecutionState) => {
+      setTabExecutions((prev) => {
+        const current = prev[tabId] ?? createEmptyExecution(settings.studentName);
+        return { ...prev, [tabId]: updater(current) };
+      });
+    },
+    [settings.studentName]
+  );
 
   // Hydrate tabs, settings, and offline pack statuses from IndexedDB & Cache Storage
   useEffect(() => {
@@ -132,19 +170,21 @@ export default function App() {
       setPackStatuses(statuses);
 
       if (loadedTabs.length > 0) {
-        setTabs(loadedTabs);
+        const normalizedTabs = loadedTabs.map((t, idx) =>
+          typeof t.order === 'number' ? t : { ...t, order: idx }
+        );
+        setTabs(normalizedTabs);
         const targetId =
-          savedActiveId && loadedTabs.some((t) => t.id === savedActiveId)
+          savedActiveId && normalizedTabs.some((t) => t.id === savedActiveId)
             ? savedActiveId
-            : loadedTabs[0].id;
+            : normalizedTabs[0].id;
         setActiveTabId(targetId);
       } else {
-        const starter = createInitialTab('javascript');
+        const starter = createInitialTab('javascript', 0);
         setTabs([starter]);
         setActiveTabId(starter.id);
         await saveTab(starter);
       }
-      setCoachReport((prev) => ({ ...prev, studentName: loadedSettings.studentName }));
       hydratedRef.current = true;
     })();
     return () => {
@@ -152,7 +192,7 @@ export default function App() {
     };
   }, []);
 
-  // Sync Tailwind dark class and theme-color meta tag
+  // Sync Tailwind dark class, color-scheme, and theme-color meta tag
   useEffect(() => {
     const html = document.documentElement;
     if (settings.theme === 'dark') {
@@ -160,28 +200,51 @@ export default function App() {
     } else {
       html.classList.remove('dark');
     }
+    html.style.colorScheme = settings.theme;
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
       meta.setAttribute('content', settings.theme === 'dark' ? '#0B1120' : '#FFFFFF');
     }
   }, [settings.theme]);
 
-  // Keep student name synced in idle/existing coach report
+  // Keep student name synced in existing coach reports (guard against empty prev.studentName!)
   useEffect(() => {
-    setCoachReport((prev) =>
-      prev.studentName === settings.studentName
-        ? prev
-        : {
-            ...prev,
+    setTabExecutions((prev) => {
+      let changed = false;
+      const next: Record<string, TabExecutionState> = {};
+      for (const [id, exec] of Object.entries(prev)) {
+        const oldName = exec.coachReport.studentName;
+        if (oldName === settings.studentName) {
+          next[id] = exec;
+          continue;
+        }
+        changed = true;
+        const safeOld = oldName.trim();
+        const safeNew = settings.studentName.trim() || 'Uday Guru';
+        next[id] = {
+          ...exec,
+          coachReport: {
+            ...exec.coachReport,
             studentName: settings.studentName,
-            headline: prev.headline.replaceAll(prev.studentName, settings.studentName),
-          }
-    );
+            headline:
+              safeOld.length > 0
+                ? exec.coachReport.headline.replaceAll(safeOld, safeNew)
+                : exec.coachReport.headline,
+          },
+        };
+      }
+      return changed ? next : prev;
+    });
   }, [settings.studentName]);
 
   const activeTab = useMemo(
     () => tabs.find((t) => t.id === activeTabId) ?? tabs[0],
     [tabs, activeTabId]
+  );
+
+  const activeExec = useMemo(
+    () => tabExecutions[activeTab.id] ?? createEmptyExecution(settings.studentName),
+    [tabExecutions, activeTab.id, settings.studentName]
   );
 
   const activePlugin = getLanguagePlugin(activeTab.language);
@@ -208,17 +271,19 @@ export default function App() {
 
   const updateActiveTab = useCallback(
     (patch: Partial<CodeTab>) => {
-      setTabs((prev) =>
-        prev.map((t) => {
-          if (t.id !== activeTab.id) return t;
-          const updated = { ...t, ...patch, updatedAt: Date.now() };
-          void saveTab(updated);
-          return updated;
-        })
-      );
+      const targetId = activeTab.id;
+      const existing = tabsRef.current.find((t) => t.id === targetId);
+      if (!existing) return;
+      const updated: CodeTab = { ...existing, ...patch, updatedAt: Date.now() };
+      setTabs((prev) => prev.map((t) => (t.id === targetId ? updated : t)));
+      void saveTab(updated);
     },
     [activeTab.id]
   );
+
+  const getNextTabOrder = useCallback(() => {
+    return tabsRef.current.reduce((max, t, idx) => Math.max(max, (t.order ?? idx) + 1), 0);
+  }, []);
 
   // Offline Pack actions
   const handleDownloadPack = useCallback(
@@ -340,11 +405,15 @@ export default function App() {
     [showToast]
   );
 
-  // Core Compile & Run Pipeline
+  // Core Compile & Run Pipeline (isolated per tab so switching tabs preserves output & never mixes runs)
   const executeActiveTab = useCallback(
     async (compileOnly: boolean, stdinOverride?: string, languageOverride?: LanguageId) => {
       if (isRunning) return;
 
+      const targetTabId = activeTab.id;
+      const targetTabTitle = activeTab.title;
+      const targetCode = activeTab.code;
+      const targetExpected = activeTab.expectedOutput;
       const targetLanguage = languageOverride ?? activeTab.language;
       const plugin = getLanguagePlugin(targetLanguage);
       const effectiveInstalled = new Set<PackId>(installedPackIds);
@@ -355,8 +424,8 @@ export default function App() {
         neededPacks.push(plugin.packId);
       }
       if (targetLanguage === 'python' && !compileOnly) {
-        const usesMatplotlib = /\b(?:import\s+matplotlib|from\s+matplotlib)\b/.test(activeTab.code);
-        const usesNumpy = usesMatplotlib || /\b(?:import\s+numpy|from\s+numpy)\b/.test(activeTab.code);
+        const usesMatplotlib = /\b(?:import\s+matplotlib|from\s+matplotlib)\b/.test(targetCode);
+        const usesNumpy = usesMatplotlib || /\b(?:import\s+numpy|from\s+numpy)\b/.test(targetCode);
         if (usesNumpy && !effectiveInstalled.has('python-numpy')) {
           neededPacks.push('python-numpy');
         }
@@ -369,33 +438,35 @@ export default function App() {
         const firstMissingDef = getPackDefinition(neededPacks[0]);
         if (!isOnline) {
           const msg = `Cannot run ${plugin.name} — the ${firstMissingDef.name} has not been downloaded yet and you are offline. Connect to the internet once to download it.`;
-          setLastResult(null);
-          setLiveStdout('');
-          setLiveStderr(msg);
-          setCoachReport({
-            outcome: 'compile-blocked',
-            studentName: settings.studentName,
-            headline: `${settings.studentName}, download the offline pack first:`,
-            subline: msg,
-            diagnostics: [],
-          });
+          patchTabExecution(targetTabId, () => ({
+            statusMessage: '',
+            liveStdout: '',
+            liveStderr: msg,
+            plots: [],
+            lastResult: null,
+            coachReport: {
+              outcome: 'compile-blocked',
+              studentName: settings.studentName,
+              headline: `${settings.studentName.trim() || 'Uday Guru'}, download the offline pack first:`,
+              subline: msg,
+              diagnostics: [],
+            },
+          }));
           setMobilePane('workspace');
           return;
         }
 
         // Seamless 1-click experience when online: auto-download needed pack(s) with live progress, then run immediately!
         setMobilePane('workspace');
-        setIsRunning(true);
-        setLiveStdout('');
-        setLiveStderr('');
-        setPlots([]);
-        setLastResult(null);
+        setRunningTabId(targetTabId);
+        patchTabExecution(targetTabId, () => createEmptyExecution(settings.studentName));
 
         for (const pId of neededPacks) {
           const pDef = getPackDefinition(pId);
-          setStatusMessage(
-            `Downloading ${pDef.name} (${formatBytes(pDef.totalBytes)}) for offline use...`
-          );
+          patchTabExecution(targetTabId, (prev) => ({
+            ...prev,
+            statusMessage: `Downloading ${pDef.name} (${formatBytes(pDef.totalBytes)}) for offline use...`,
+          }));
           runningHandleRef.current = {
             promise: Promise.resolve({
               compiled: false,
@@ -410,24 +481,28 @@ export default function App() {
           };
           const ok = await handleDownloadPack(pId, (loaded, total) => {
             const pct = total > 0 ? Math.min(100, Math.round((loaded / total) * 100)) : 100;
-            setStatusMessage(
-              `Downloading ${pDef.name} — ${formatBytes(loaded)} / ${formatBytes(total)} (${pct}%)...`
-            );
+            patchTabExecution(targetTabId, (prev) => ({
+              ...prev,
+              statusMessage: `Downloading ${pDef.name} — ${formatBytes(loaded)} / ${formatBytes(total)} (${pct}%)...`,
+            }));
           });
           runningHandleRef.current = null;
 
           if (!ok) {
-            setIsRunning(false);
-            setStatusMessage('');
+            setRunningTabId(null);
             const failMsg = `Could not download ${pDef.name}. Check your connection and click Run or open Offline Packs to retry.`;
-            setLiveStderr(failMsg);
-            setCoachReport({
-              outcome: 'compile-blocked',
-              studentName: settings.studentName,
-              headline: `${settings.studentName}, the offline pack download did not finish:`,
-              subline: failMsg,
-              diagnostics: [],
-            });
+            patchTabExecution(targetTabId, (prev) => ({
+              ...prev,
+              statusMessage: '',
+              liveStderr: failMsg,
+              coachReport: {
+                outcome: 'compile-blocked',
+                studentName: settings.studentName,
+                headline: `${settings.studentName.trim() || 'Uday Guru'}, the offline pack download did not finish:`,
+                subline: failMsg,
+                diagnostics: [],
+              },
+            }));
             setMobilePane('workspace');
             return;
           }
@@ -435,54 +510,74 @@ export default function App() {
         }
       } else {
         setMobilePane('workspace');
-        setIsRunning(true);
-        setLiveStdout('');
-        setLiveStderr('');
-        setPlots([]);
-        setLastResult(null);
+        setRunningTabId(targetTabId);
+        patchTabExecution(targetTabId, () => createEmptyExecution(settings.studentName));
       }
 
       const effectiveStdin = stdinOverride !== undefined ? stdinOverride : activeTab.stdin;
-      setStatusMessage(compileOnly ? 'Checking code for errors...' : 'Compiling & checking code...');
+      patchTabExecution(targetTabId, (prev) => ({
+        ...prev,
+        statusMessage: compileOnly ? 'Checking code for errors...' : 'Compiling & checking code...',
+      }));
+
+      const effectiveFileName = languageOverride
+        ? `${targetTabTitle.replace(/\.[^.]+$/, '')}${plugin.extension}`
+        : targetTabTitle;
 
       const handle = plugin.run({
-        code: activeTab.code,
+        code: targetCode,
         stdin: effectiveStdin,
         compileOnly,
         timeLimitSec: settings.timeLimitSec,
         strictMode: settings.strictMode,
         cppMode: settings.cppMode,
-        fileName: activeTab.title,
+        fileName: effectiveFileName,
         installedPacks: Array.from(effectiveInstalled),
-        onStdout: (chunk) => setLiveStdout((prev) => prev + chunk),
-        onStderr: (chunk) => setLiveStderr((prev) => prev + chunk),
-        onStatus: (msg) => setStatusMessage(msg),
-        onPlot: (plot) => setPlots((prev) => [...prev, plot]),
+        onStdout: (chunk) =>
+          patchTabExecution(targetTabId, (prev) => ({
+            ...prev,
+            liveStdout: prev.liveStdout + chunk,
+          })),
+        onStderr: (chunk) =>
+          patchTabExecution(targetTabId, (prev) => ({
+            ...prev,
+            liveStderr: prev.liveStderr + chunk,
+          })),
+        onStatus: (msg) =>
+          patchTabExecution(targetTabId, (prev) => ({
+            ...prev,
+            statusMessage: msg,
+          })),
+        onPlot: (plot) =>
+          patchTabExecution(targetTabId, (prev) => ({
+            ...prev,
+            plots: [...prev.plots, plot],
+          })),
       });
 
       runningHandleRef.current = handle;
       const result = await handle.promise;
       runningHandleRef.current = null;
-      setIsRunning(false);
-      setStatusMessage('');
-      if (result.stdout) {
-        setLiveStdout((prev) => (prev.length > 0 ? prev : result.stdout));
-      }
-      if (result.stderr) {
-        setLiveStderr((prev) => (prev.length > 0 ? prev : result.stderr));
-      }
-      setLastResult(result);
+      setRunningTabId(null);
 
       const report = buildCoachReport({
         studentName: settings.studentName,
         language: targetLanguage,
-        code: activeTab.code,
-        expectedOutput: activeTab.expectedOutput,
+        code: targetCode,
+        expectedOutput: targetExpected,
         strictMode: settings.strictMode,
         compileOnly,
         result,
       });
-      setCoachReport(report);
+
+      patchTabExecution(targetTabId, (prev) => ({
+        ...prev,
+        statusMessage: '',
+        liveStdout: prev.liveStdout.length > 0 ? prev.liveStdout : result.stdout,
+        liveStderr: prev.liveStderr.length > 0 ? prev.liveStderr : result.stderr,
+        lastResult: result,
+        coachReport: report,
+      }));
 
       // On narrow screens, switch to Coach only when errors block running; keep Code & Output visible on success/input!
       if (report.outcome === 'compile-blocked' || report.outcome === 'runtime-error') {
@@ -502,6 +597,7 @@ export default function App() {
       installedPackIds,
       handleDownloadPack,
       handleCancelPackDownload,
+      patchTabExecution,
     ]
   );
 
@@ -532,19 +628,9 @@ export default function App() {
         title: nextTitle,
         code: isDefaultCode ? nextPlugin.defaultCode : activeTab.code,
       });
-      setLastResult(null);
-      setLiveStdout('');
-      setLiveStderr('');
-      setPlots([]);
-      setCoachReport({
-        outcome: 'idle',
-        studentName: settings.studentName,
-        headline: '',
-        subline: '',
-        diagnostics: [],
-      });
+      patchTabExecution(activeTab.id, () => createEmptyExecution(settings.studentName));
     },
-    [activeTab.language, activeTab.code, activeTab.title, updateActiveTab, settings.studentName]
+    [activeTab.id, activeTab.language, activeTab.code, activeTab.title, updateActiveTab, patchTabExecution, settings.studentName]
   );
 
   const handleNewTab = useCallback(() => {
@@ -559,42 +645,49 @@ export default function App() {
       stdin: '',
       expectedOutput: '',
       updatedAt: Date.now(),
+      order: getNextTabOrder(),
     };
     setTabs((prev) => [...prev, newTab]);
     setActiveTabId(newTab.id);
     void saveTab(newTab);
-  }, [activeTab.language, tabs]);
+  }, [activeTab.language, tabs, getNextTabOrder]);
 
   const handleDeleteTab = useCallback(
     (id: string) => {
       if (tabs.length <= 1) return;
+      if (runningTabId === id) {
+        runningHandleRef.current?.stop();
+      }
       const idx = tabs.findIndex((t) => t.id === id);
       const remaining = tabs.filter((t) => t.id !== id);
       setTabs(remaining);
+      setTabExecutions((prev) => {
+        if (!(id in prev)) return prev;
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
       if (id === activeTab.id) {
         const nextIdx = Math.min(idx, remaining.length - 1);
         setActiveTabId(remaining[nextIdx].id);
       }
       void deleteTabFromDb(id);
     },
-    [tabs, activeTab.id]
+    [tabs, activeTab.id, runningTabId]
   );
 
   const handleRenameTab = useCallback((id: string, newTitle: string) => {
-    setTabs((prev) =>
-      prev.map((t) => {
-        if (t.id !== id) return t;
-        const inferred = inferLanguageFromFileName(newTitle);
-        const updated: CodeTab = {
-          ...t,
-          title: newTitle,
-          language: inferred ?? t.language,
-          updatedAt: Date.now(),
-        };
-        void saveTab(updated);
-        return updated;
-      })
-    );
+    const existing = tabsRef.current.find((t) => t.id === id);
+    if (!existing) return;
+    const inferred = inferLanguageFromFileName(newTitle);
+    const updated: CodeTab = {
+      ...existing,
+      title: newTitle,
+      language: inferred ?? existing.language,
+      updatedAt: Date.now(),
+    };
+    setTabs((prev) => prev.map((t) => (t.id === id ? updated : t)));
+    void saveTab(updated);
   }, []);
 
   const handleOpenLocalFile = useCallback(
@@ -609,13 +702,14 @@ export default function App() {
         stdin: '',
         expectedOutput: '',
         updatedAt: Date.now(),
+        order: getNextTabOrder(),
       };
       setTabs((prev) => [...prev, newTab]);
       setActiveTabId(newTab.id);
       void saveTab(newTab);
       showToast(`Opened ${file.name}`);
     },
-    [activeTab.language, showToast]
+    [activeTab.language, getNextTabOrder, showToast]
   );
 
   const handleDownloadActiveTab = useCallback(() => {
@@ -652,6 +746,7 @@ export default function App() {
         updateSettings({ ...settings, cppMode: sample.cppMode });
       }
 
+      let targetId = activeTab.id;
       if (openInNewTab) {
         const newTab: CodeTab = {
           id: `tab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -661,7 +756,9 @@ export default function App() {
           stdin: sample.sampleStdin ?? '',
           expectedOutput: sample.expectedOutput ?? '',
           updatedAt: Date.now(),
+          order: getNextTabOrder(),
         };
+        targetId = newTab.id;
         setTabs((prev) => [...prev, newTab]);
         setActiveTabId(newTab.id);
         void saveTab(newTab);
@@ -675,21 +772,11 @@ export default function App() {
         });
       }
 
-      setLastResult(null);
-      setLiveStdout('');
-      setLiveStderr('');
-      setPlots([]);
-      setCoachReport({
-        outcome: 'idle',
-        studentName: settings.studentName,
-        headline: '',
-        subline: '',
-        diagnostics: [],
-      });
+      patchTabExecution(targetId, () => createEmptyExecution(settings.studentName));
       setMobilePane('workspace');
       showToast(`Loaded "${sample.title}"`);
     },
-    [settings, updateSettings, updateActiveTab, showToast]
+    [activeTab.id, settings, updateSettings, updateActiveTab, patchTabExecution, getNextTabOrder, showToast]
   );
 
   const handleApplyFix = useCallback(
@@ -725,6 +812,7 @@ export default function App() {
   }, [executeActiveTab, activeTab, showToast]);
 
   const isCurrentPackReady = packStatuses[activePlugin.packId]?.state === 'ready';
+  const activeTabRunning = runningTabId === activeTab.id;
 
   return (
     <ErrorBoundary areaName="CodeForge IDE">
@@ -741,16 +829,7 @@ export default function App() {
           onCppModeChange={(mode: CppCompatibilityMode) => {
             if (mode === settings.cppMode) return;
             updateSettings({ ...settings, cppMode: mode });
-            setLastResult(null);
-            setLiveStdout('');
-            setLiveStderr('');
-            setCoachReport({
-              outcome: 'idle',
-              studentName: settings.studentName,
-              headline: '',
-              subline: '',
-              diagnostics: [],
-            });
+            patchTabExecution(activeTab.id, () => createEmptyExecution(settings.studentName));
             showToast(mode === 'turbo' ? 'Switched to Turbo C++ mode' : 'Switched to Dev-C++ mode');
           }}
           onCompile={() => void executeActiveTab(true)}
@@ -795,7 +874,7 @@ export default function App() {
           >
             <GraduationCap className="h-3.5 w-3.5" aria-hidden="true" />
             <span>
-              Error Coach{coachReport.diagnostics.length > 0 ? ` (${coachReport.diagnostics.length})` : ''}
+              Error Coach{activeExec.coachReport.diagnostics.length > 0 ? ` (${activeExec.coachReport.diagnostics.length})` : ''}
             </span>
           </button>
         </nav>
@@ -822,7 +901,6 @@ export default function App() {
                 keyboardOpen={keyboardOpen}
                 onSelectTab={(id) => {
                   setActiveTabId(id);
-                  setLastResult(null);
                 }}
                 onNewTab={handleNewTab}
                 onRenameTab={handleRenameTab}
@@ -841,7 +919,7 @@ export default function App() {
                     theme={settings.theme}
                     fontSize={settings.fontSize}
                     tabSize={settings.tabSize}
-                    diagnostics={coachReport.diagnostics}
+                    diagnostics={activeExec.coachReport.diagnostics}
                     onChange={(code) => updateActiveTab({ code })}
                   />
                 </ErrorBoundary>
@@ -861,19 +939,19 @@ export default function App() {
             )}
 
             {/* Compact Coach Feedback Strip on narrow viewports (< lg) */}
-            {coachReport.outcome !== 'idle' && (
+            {activeExec.coachReport.outcome !== 'idle' && (
               <button
                 type="button"
                 onClick={() => setMobilePane('coach')}
                 className={`flex items-center justify-between gap-2 border-t px-3 py-1.5 text-left text-xs font-medium lg:hidden ${
-                  coachReport.outcome === 'success'
+                  activeExec.coachReport.outcome === 'success'
                     ? 'border-emerald-300/60 bg-emerald-50 text-emerald-900 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-200'
-                    : coachReport.outcome === 'compile-blocked' || coachReport.outcome === 'runtime-error'
+                    : activeExec.coachReport.outcome === 'compile-blocked' || activeExec.coachReport.outcome === 'runtime-error'
                     ? 'border-rose-300/60 bg-rose-50 text-rose-900 dark:border-rose-800/70 dark:bg-rose-950/50 dark:text-rose-200'
                     : 'border-amber-300/60 bg-amber-50 text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-200'
                 }`}
               >
-                <span className="truncate">{coachReport.headline}</span>
+                <span className="truncate">{activeExec.coachReport.headline}</span>
                 <span className="shrink-0 underline">View Coach</span>
               </button>
             )}
@@ -890,22 +968,26 @@ export default function App() {
                   requiredPackId={activePlugin.packId}
                   isPackReady={isCurrentPackReady}
                   isOnline={isOnline}
-                  isRunning={isRunning}
-                  statusMessage={statusMessage}
-                  liveStdout={liveStdout}
-                  liveStderr={liveStderr}
-                  lastResult={lastResult}
-                  plots={plots}
+                  isRunning={activeTabRunning}
+                  terminalTheme={settings.terminalTheme}
+                  statusMessage={activeExec.statusMessage}
+                  liveStdout={activeExec.liveStdout}
+                  liveStderr={activeExec.liveStderr}
+                  lastResult={activeExec.lastResult}
+                  plots={activeExec.plots}
                   stdin={activeTab.stdin}
                   expectedOutput={activeTab.expectedOutput}
                   onStdinChange={(stdin) => updateActiveTab({ stdin })}
                   onExpectedOutputChange={(expectedOutput) => updateActiveTab({ expectedOutput })}
                   onSubmitInlineInput={handleSubmitInlineInput}
                   onClearConsole={() => {
-                    setLiveStdout('');
-                    setLiveStderr('');
-                    setPlots([]);
-                    setLastResult(null);
+                    patchTabExecution(activeTab.id, (prev) => ({
+                      ...prev,
+                      liveStdout: '',
+                      liveStderr: '',
+                      plots: [],
+                      lastResult: null,
+                    }));
                   }}
                   onDownloadNeededPack={(packId) => {
                     setPacksOpen(true);
@@ -925,7 +1007,7 @@ export default function App() {
           >
             <ErrorBoundary areaName="Error Coach">
               <ErrorCoachPanel
-                report={coachReport}
+                report={activeExec.coachReport}
                 onJumpToLine={(line) => {
                   setMobilePane('workspace');
                   editorRef.current?.jumpToLine(line);
